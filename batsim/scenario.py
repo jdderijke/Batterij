@@ -4,7 +4,8 @@ Waarom dit bestaat:
     Het doel van het hele project is kiezen. Deze module gaat uit van één
     basisinstelling, de *baseline*: de instelling zoals ze nu is doorgerekend.
     De gebruiker geeft per onderdeel (aantal panelen, batterijgrootte,
-    topologie, koppeling, strategie) de alternatieven op die hij wil zien. Elk
+    topologie, koppeling, strategie, en bij netcongestie wat de omvormer bij
+    overspanning doet) de alternatieven op die hij wil zien. Elk
     scenario is de baseline met een of meer onderdelen vervangen door een
     alternatief. Wie alleen een andere strategie kiest, krijgt dus precies één
     scenario: de baseline met die strategie.
@@ -57,12 +58,15 @@ from typing import Callable, Iterable
 
 import pandas as pd
 
-from .config import KOPPELINGEN, STRATEGIEEN, TOPOLOGIEEN, Config
+from .config import KOPPELINGEN, OVERSPANNING, STRATEGIEEN, TOPOLOGIEEN, Config
 from .resultaat import terugverdientijd, vergelijk
 from .simulatie import Uitkomst, voer_uit, zonder_investering
 
-# Eén scenario: (batterij in kWh, paneelfactor, topologie, koppeling, strategie).
-Keuze = tuple[float, float, str, str, str]
+# Eén scenario: (batterij in kWh, paneelfactor, topologie, koppeling,
+# strategie, gedrag van de omvormer bij overspanning). Het laatste onderdeel
+# hoort bij de panelen en niet bij de batterij: het telt dus ook mee in een
+# scenario zonder batterij (zie ``combinaties``).
+Keuze = tuple[float, float, str, str, str, str]
 
 # De twee waarden van de kolom "Scenario" in de tabel. De kolom is er om de rij
 # van de baseline te kunnen aanwijzen (voor de grijze balk en de opmaak van de
@@ -81,7 +85,7 @@ def basiskeuze(basis: Config) -> Keuze:
     """
     b = basis.batterij
     capaciteit = float(b.capaciteit_kwh) if b.aanwezig else 0.0
-    return (capaciteit, 1.0, b.topologie, b.koppeling, b.strategie)
+    return (capaciteit, 1.0, b.topologie, b.koppeling, b.strategie, basis.zon.bij_overspanning)
 
 
 def combinaties(
@@ -91,6 +95,7 @@ def combinaties(
     topologieen: Iterable[str] = (),
     koppelingen: Iterable[str] = (),
     strategieen: Iterable[str] = (),
+    overspanningen: Iterable[str] = (),
 ) -> list[Keuze]:
     """Maakt de lijst van door te rekenen scenario's uit de opgegeven alternatieven.
 
@@ -106,6 +111,13 @@ def combinaties(
 
     Zonder batterij (0 kWh) doen topologie, koppeling en strategie er niet
     toe; die combinaties tellen dan één keer in plaats van voor elke variant.
+    Het gedrag bij overspanning hoort bij de omvormer van de panelen en telt
+    ook zonder batterij; het blijft dan dus wel onderscheiden.
+
+    Het gedrag bij overspanning doet alleen iets als netcongestie in de
+    baseline aan staat en er panelen zijn. Anders zouden de alternatieven
+    scenario's opleveren met precies dezelfde uitkomst; ze worden dan
+    genegeerd.
 
     Args:
         basis: de baseline.
@@ -114,19 +126,22 @@ def combinaties(
             van elk veld; 1 is het aantal van de baseline.
         topologieen, koppelingen, strategieen: alternatieve sleutels uit
             ``config``.
+        overspanningen: alternatieve sleutels uit ``config.OVERSPANNING``.
 
     Returns:
         De scenario's, in de volgorde waarin ze worden doorgerekend.
     """
     nul = basiskeuze(basis)
+    if not (basis.netcongestie.actief and basis.zon.aanwezig):
+        overspanningen = ()
     reeksen = []
-    for eigen, alternatieven in zip(nul, (capaciteiten, paneelfactoren, topologieen, koppelingen, strategieen)):
+    for eigen, alternatieven in zip(nul, (capaciteiten, paneelfactoren, topologieen, koppelingen, strategieen, overspanningen)):
         # ``dict.fromkeys`` haalt dubbelen weg en houdt de volgorde: eerst de
         # baseline, dan de alternatieven zoals ze zijn opgegeven.
         reeksen.append(list(dict.fromkeys([eigen, *alternatieven])))
 
     def sleutel(keuze: Keuze) -> tuple:
-        return keuze if keuze[0] > 0 else (0.0, keuze[1])
+        return keuze if keuze[0] > 0 else (0.0, keuze[1], keuze[5])
 
     gezien = {sleutel(nul)}
     uit = []
@@ -138,7 +153,13 @@ def combinaties(
 
 
 def maak_variant(
-    basis: Config, capaciteit_kwh: float, paneelfactor: float, topologie: str, koppeling: str, strategie: str
+    basis: Config,
+    capaciteit_kwh: float,
+    paneelfactor: float,
+    topologie: str,
+    koppeling: str,
+    strategie: str,
+    bij_overspanning: str | None = None,
 ) -> Config:
     """Maakt één variant van de basisinstelling.
 
@@ -151,8 +172,12 @@ def maak_variant(
             basisinstelling bewaard zijn.
         paneelfactor: vermenigvuldiger op het aantal panelen van elk veld.
         topologie, koppeling, strategie: sleutels uit ``config``.
+        bij_overspanning: sleutel uit ``config.OVERSPANNING``; ``None`` laat
+            het gedrag van de basisinstelling staan.
     """
     cfg = basis.kopie()
+    if bij_overspanning is not None:
+        cfg.zon.bij_overspanning = bij_overspanning
     cfg.batterij.aanwezig = capaciteit_kwh > 0
     cfg.batterij.capaciteit_kwh = float(capaciteit_kwh)
     cfg.batterij.topologie = topologie
@@ -172,6 +197,7 @@ def vergelijk_scenarios(
     topologieen: Iterable[str] = (),
     koppelingen: Iterable[str] = (),
     strategieen: Iterable[str] = (),
+    overspanningen: Iterable[str] = (),
     voortgang: Callable[[int, int], None] | None = None,
     onbalans: pd.DataFrame | None = None,
     baseline: Uitkomst | None = None,
@@ -194,8 +220,9 @@ def vergelijk_scenarios(
 
     Args:
         basis: de baseline.
-        capaciteiten, paneelfactoren, topologieen, koppelingen, strategieen:
-            de alternatieven per onderdeel; zie ``combinaties``.
+        capaciteiten, paneelfactoren, topologieen, koppelingen, strategieen,
+            overspanningen: de alternatieven per onderdeel; zie
+            ``combinaties``.
         voortgang: wordt na elk scenario aangeroepen met (klaar, totaal).
         onbalans: kwartiertabel van ``data.laad_onbalans``; alleen nodig als
             "onbalans" de strategie is van de baseline of van een alternatief.
@@ -214,14 +241,18 @@ def vergelijk_scenarios(
         baseline = voer_uit(basis.kopie(), weer, prijzen, onbalans)
     if referentie is None:
         referentie = voer_uit(zonder_investering(basis), weer, prijzen, onbalans)
-    lijst = combinaties(basis, capaciteiten, paneelfactoren, topologieen, koppelingen, strategieen)
+    lijst = combinaties(basis, capaciteiten, paneelfactoren, topologieen, koppelingen, strategieen, overspanningen)
+    # De kolom "Bij overspanning" staat er alleen als ze iets zegt: met
+    # netcongestie aan en panelen. Anders is ze in elke rij gelijk en zonder
+    # betekenis.
+    met_overspanning = basis.netcongestie.actief and basis.zon.aanwezig
     # De getallen van de baseline zelf: het beginpunt van elk scenario.
     van_baseline = vergelijk(baseline, referentie)
     jaren = basis.investering.levensduur_jaren
 
     def rij(naam: str, keuze: Keuze, uitkomst: Uitkomst) -> dict:
         """Maakt de tabelrij van één doorgerekende instelling (baseline of scenario)."""
-        cap, _, topo, kop, strat = keuze
+        cap, _, topo, kop, strat, overspanning = keuze
         k = uitkomst.kentallen
         # Het verschil met de baseline; voor de baseline zelf is dat nul en
         # blijven haar eigen getallen staan.
@@ -241,6 +272,9 @@ def vergelijk_scenarios(
                 # Eerst de panelen, dan de batterij: dezelfde volgorde als de
                 # invoervelden en de samenvatting van de baseline in de app.
                 "Panelen (kWp)": round(k["kwp"], 2),
+                # Alleen het eerste woord ("Uitschakelen", "Terugregelen"):
+                # de volle tekst van de keuzelijst is te lang voor een kolom.
+                **({"Bij overspanning": OVERSPANNING[overspanning].split(":")[0]} if met_overspanning else {}),
                 "Batterij (kWh)": cap,
                 "Topologie": TOPOLOGIEEN[topo] if met_batterij else "-",
                 "Koppeling": KOPPELINGEN[kop].split(":")[0] if met_batterij else "-",

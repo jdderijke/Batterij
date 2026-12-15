@@ -30,7 +30,7 @@ def test_zonder_alternatieven_is_er_niets_te_rekenen():
 
 def test_alleen_een_andere_strategie_geeft_een_scenario():
     """Het voorbeeld uit de afspraak: de baseline met alleen de strategie vervangen."""
-    assert combinaties(_basis(), strategieen=["handel"]) == [(15.0, 1.0, "1x3", "ac", "handel")]
+    assert combinaties(_basis(), strategieen=["handel"]) == [(15.0, 1.0, "1x3", "ac", "handel", "uitschakelen")]
 
 
 def test_de_waarde_van_de_baseline_in_een_lijst_telt_niet_mee():
@@ -38,9 +38,9 @@ def test_de_waarde_van_de_baseline_in_een_lijst_telt_niet_mee():
     lijst = combinaties(_basis(), capaciteiten=[15, 20], paneelfactoren=[1.0, 2.0])
     assert sorted(lijst) == sorted(
         [
-            (15.0, 2.0, "1x3", "ac", "eigen_verbruik"),
-            (20.0, 1.0, "1x3", "ac", "eigen_verbruik"),
-            (20.0, 2.0, "1x3", "ac", "eigen_verbruik"),
+            (15.0, 2.0, "1x3", "ac", "eigen_verbruik", "uitschakelen"),
+            (20.0, 1.0, "1x3", "ac", "eigen_verbruik", "uitschakelen"),
+            (20.0, 2.0, "1x3", "ac", "eigen_verbruik", "uitschakelen"),
         ]
     )
 
@@ -77,7 +77,10 @@ def test_baseline_zonder_batterij_kan_een_batterijscenario_krijgen():
     cfg.batterij.aanwezig = False
     cfg.batterij.omvormer_kw_per_fase = 4.5
     lijst = combinaties(cfg, capaciteiten=[10, 15])
-    assert lijst == [(10.0, 1.0, "1x3", "ac", "eigen_verbruik"), (15.0, 1.0, "1x3", "ac", "eigen_verbruik")]
+    assert lijst == [
+        (10.0, 1.0, "1x3", "ac", "eigen_verbruik", "uitschakelen"),
+        (15.0, 1.0, "1x3", "ac", "eigen_verbruik", "uitschakelen"),
+    ]
     variant = maak_variant(cfg, *lijst[0])
     assert variant.batterij.aanwezig is True
     assert variant.batterij.capaciteit_kwh == 10.0
@@ -92,6 +95,34 @@ def test_baseline_zonder_batterij_alleen_een_andere_strategie_geeft_niets():
     cfg = _basis()
     cfg.batterij.aanwezig = False
     assert combinaties(cfg, strategieen=["handel"]) == []
+
+
+def test_gedrag_bij_overspanning_is_een_scenario_ook_zonder_batterij():
+    """Met netcongestie is terugregelen een alternatief; het hoort bij de panelen en telt dus ook bij 0 kWh."""
+    cfg = _basis()
+    cfg.netcongestie.actief = True
+    lijst = combinaties(cfg, capaciteiten=[0], overspanningen=["terugregelen"])
+    assert sorted(lijst) == sorted(
+        [
+            (15.0, 1.0, "1x3", "ac", "eigen_verbruik", "terugregelen"),
+            (0.0, 1.0, "1x3", "ac", "eigen_verbruik", "uitschakelen"),
+            (0.0, 1.0, "1x3", "ac", "eigen_verbruik", "terugregelen"),
+        ]
+    )
+    variant = maak_variant(cfg, *lijst[0])
+    assert variant.zon.bij_overspanning == lijst[0][5]
+    # De baseline zelf blijft zoals ze was.
+    assert cfg.zon.bij_overspanning == "uitschakelen"
+
+
+def test_gedrag_bij_overspanning_telt_niet_zonder_netcongestie():
+    """Zonder netcongestie geeft elke keuze dezelfde uitkomst; het alternatief levert dan geen scenario op."""
+    cfg = _basis()
+    cfg.netcongestie.actief = False
+    assert combinaties(cfg, overspanningen=["terugregelen"]) == []
+    cfg.netcongestie.actief = True
+    cfg.zon.aanwezig = False
+    assert combinaties(cfg, overspanningen=["terugregelen"]) == []
 
 
 def test_standaardlijsten_geven_alle_combinaties_behalve_de_baseline():

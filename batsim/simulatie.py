@@ -73,6 +73,21 @@ ONBALANS_VOORUIT_UUR = 36.0
 # niveaus beslaan; daarom rekent het onbalansplan met een fijnere verdeling.
 ONBALANS_PLAN_NIVEAUS = 81
 
+# Terugregelen bij overspanning (``Zon.bij_overspanning``): hoe vaak een stap
+# hooguit opnieuw gerekend wordt om het deel van de zonnestroom te vinden
+# waarbij de spanning op de grens uitkomt. De eerste poging is een rechte
+# schatting en is meestal meteen goed; daarna halveert elke poging het
+# zoekgebied, zodat acht pogingen tot op minder dan 1% van de zonnestroom
+# nauwkeurig zijn. Meer pogingen kosten rekentijd zonder zichtbaar verschil.
+REGEL_POGINGEN = 8
+# Binnen deze band onder de uitschakelspanning is het terugregelen goed genoeg
+# en wordt er niet verder gezocht naar een groter deel.
+REGEL_BAND_V = 0.1
+# Afrondingsruimte boven de uitschakelspanning: de eerste schatting komt
+# rekenkundig precies op de grens uit en mag door afronding niet als "te hoog"
+# tellen.
+REGEL_TOLERANTIE_V = 1e-6
+
 
 @dataclass
 class Basis:
@@ -574,7 +589,9 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
         ``zon``              benutte zonneproductie (na afregelen)
         ``afgeregeld``       zonneproductie die verloren ging door een te kleine omvormer
                              of door de load balancing van de panelen
-        ``uitgeschakeld``    zonneproductie die verloren ging door overspanning
+        ``uitgeschakeld``    zonneproductie die verloren ging door overspanning: van een
+                             uitgeschakelde omvormer, of wat een omvormer terugregelde
+                             (zie ``Zon.bij_overspanning``)
         ``spanning_straat``  netspanning in de straat, zonder dit huis (V)
         ``spanning_l1..3``   spanning op de eigen aansluiting per fase (V)
         ``batterij``         batterijvermogen aan de DC-kant (positief = ontladen)
@@ -629,6 +646,53 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
     volt_per_kw = 1000.0 / aansl.spanning_v * nc.netimpedantie_ohm
     steun = congestie and capaciteit > 0 and b.spanningssteun and volt_per_kw > 0
     steun_doel_v = uitschakel_v - b.spanningssteun_marge_v
+    # Terugregelen in plaats van uitschakelen (zie ``Zon.bij_overspanning`` en
+    # stap 7 van de tijdlus). Zonder netimpedantie verandert de eigen stroom
+    # de spanning niet en valt er niets te regelen; dan blijft het bij
+    # uitschakelen.
+    regelen = congestie and cfg.zon.bij_overspanning == "terugregelen" and volt_per_kw > 0
+
+    # Ruimte bewaren (``Batterij.ruimte_bewaren``): de spanningssteun hierboven
+    # reageert alleen op het moment zelf, en is machteloos als de accu al vol
+    # is. Met een gewone strategie ís hij dan vol: hij laadt vanaf de ochtend
+    # met het eerste overschot, uren voor de overspanning begint. Daarom houdt
+    # de batterij hier ruimte vrij voor de zon die later vandaag verloren
+    # dreigt te gaan, en levert ze het overschot van de ochtend terug.
+    #
+    # ``rest_dag[k]`` is de energie (kWh in de accu) die vanaf stap k tot het
+    # eind van de dag nog nodig is om de spanning onder het doel van de steun
+    # te houden. Per fase en per stap is dat het overschot boven wat er bij de
+    # spanning van de straat nog teruggeleverd mag worden; ligt de straat zelf
+    # boven het doel, dan hoort daar bij aparte omvormers ook de netstroom bij
+    # die de steun dan trekt (een hybride omvormer doet dat niet, zie stap
+    # 2b). Het is begrensd door wat de omvormer en de accu per stap aankunnen:
+    # ruimte bewaren voor stroom die er toch niet in kan, kost alleen maar
+    # eigen verbruik.
+    #
+    # Aanname: een perfecte voorspelling van zon, verbruik en netspanning voor
+    # de rest van de dag, net als bij het handelsplan. De uitkomst is dus een
+    # bovengrens. De schatting kijkt naar de dag zonder batterij en naar de
+    # hele accu tegelijk, ook bij drie losse batterijen.
+    #
+    # Afgewezen: een aparte strategie "laden bij netcongestie" in de lijst.
+    # Een strategie vervangt eigen verbruik of handel, terwijl de batterij
+    # buiten de uren met overspanning nog steeds een gewone strategie nodig
+    # heeft. Ruimte bewaren zegt alleen wannéér de accu vol mag raken en werkt
+    # daarom, net als de steun zelf, naast elke strategie.
+    bewaren = steun and b.ruimte_bewaren
+    rest_dag = [0.0] * n
+    if bewaren:
+        zon_fase = prof.pv_ac + np.minimum(prof.pv_dc * eta, p_omvormer)
+        overschot = zon_fase - prof.last - standby
+        mag_terug = (steun_doel_v - prof.spanning_net) / volt_per_kw
+        if hybride:
+            mag_terug = np.clip(mag_terug, 0.0, None)
+        teveel = np.clip(overschot - mag_terug[:, None], 0.0, p_omvormer)
+        # Zonder zon op een fase valt er niets te redden (zie stap 2b).
+        teveel[zon_fase <= 0] = 0.0
+        dreigt = np.minimum(teveel.sum(axis=1), sum(p_accu_laden) / eta) * dt * eta * eta_accu
+        # Per dag van achter naar voren optellen: wat er vanaf elke stap nog komt.
+        rest_dag = pd.Series(dreigt).groupby(basis.dag_nr).transform(lambda dag: dag[::-1].cumsum()[::-1]).tolist()
 
     strategie = b.strategie if capaciteit > 0 else "geen"
     per_fase = b.regeling == "per_fase"
@@ -706,11 +770,25 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
     # vlag van die fase uit en wordt de stap opnieuw gerekend.
     aan = [True, True, True]
     opnieuw = False
+    # Terugregelen: welk deel van de zonnestroom elke fase deze stap mag
+    # leveren (1 = alles), en tussen welke grenzen dat deel nog gezocht wordt.
+    # ``pogingen`` telt hoe vaak de stap al opnieuw gerekend is.
+    deel = [1.0, 1.0, 1.0]
+    deel_laag = [0.0, 0.0, 0.0]
+    deel_hoog = [1.0, 1.0, 1.0]
+    pogingen = 0
+    # Alleen bij een hybride omvormer: wat elke fase zonder begrenzing aan de
+    # AC-kant leverde toen ze voor het eerst te hoog bleek, en de grens die
+    # daar met ``deel`` uit volgt.
+    ac_eerst = [0.0, 0.0, 0.0]
+    ac_grens = [math.inf, math.inf, math.inf]
 
     # Een while-lus in plaats van een for-lus, omdat een stap bij overspanning
-    # twee keer gerekend wordt: eerst met de panelen aan, en als de spanning
-    # dan te hoog blijkt nog een keer met de panelen van die fase uit. Tot de
-    # stap is afgerond, wordt er niets definitief geboekt.
+    # meer dan één keer gerekend wordt: eerst met de panelen aan, en als de
+    # spanning dan te hoog blijkt nog een keer met de panelen van die fase uit
+    # (uitschakelen) of een paar keer met steeds een ander deel van de
+    # zonnestroom (terugregelen). Tot de stap is afgerond, wordt er niets
+    # definitief geboekt.
     k = 0
     while k < n:
         vraag_k = vraag[k]
@@ -718,6 +796,24 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
         pv_ac_k = pv_ac[k]
         if not opnieuw:
             aan[0] = aan[1] = aan[2] = True
+            if regelen:
+                deel[0] = deel[1] = deel[2] = 1.0
+                deel_laag[0] = deel_laag[1] = deel_laag[2] = 0.0
+                deel_hoog[0] = deel_hoog[1] = deel_hoog[2] = 1.0
+        elif regelen and hybride:
+            # Hybride omvormer: wat hij deze poging hooguit aan de AC-kant
+            # mag leveren, als deel van wat hij zonder begrenzing leverde.
+            # De panelen zelf blijven op vol vermogen: wat niet naar de
+            # AC-kant mag, kan aan de DC-kant nog de accu in (stap 4 en 6).
+            for i in range(3):
+                ac_grens[i] = deel[i] * ac_eerst[i] if deel[i] < 1.0 else math.inf
+        elif regelen:
+            # Aparte PV-omvormer: de teruggeregelde zonnestroom van deze
+            # poging. Een nieuwe lijst, zodat de volle productie in ``pv_ac``
+            # blijft staan.
+            pv_ac_k = [pv_ac_k[0] * deel[0], pv_ac_k[1] * deel[1], pv_ac_k[2] * deel[2]]
+        # Geldt de AC-begrenzing van een hybride omvormer in deze poging?
+        begrensd = regelen and hybride and opnieuw
 
         if (
             plant
@@ -815,6 +911,31 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
         else:
             wens[0] = wens[1] = wens[2] = 0.0
 
+        # --- 2a. Ruimte bewaren voor de uren met overspanning ----------------
+        if bewaren and rest_dag[k] > 0:
+            # Er dreigt vandaag nog zon verloren te gaan. De strategie mag nu
+            # alleen laden met de ruimte die daarna overblijft; de rest van
+            # het overschot gaat het net op. Het laden dat op dit moment
+            # nodig is om de spanning te houden, voegt stap 2b weer toe (en
+            # bij een hybride omvormer boven de grens gaat de zon in stap 4
+            # vanzelf de accu in).
+            laden = 0.0
+            for i in range(3):
+                if wens[i] < 0:
+                    laden -= wens[i]
+            if laden > 0:
+                vrij = 0.0
+                for g in range(len(groepen)):
+                    vrij += e_max[g] - energie[g]
+                # Wat er nu nog bij mag, omgerekend naar vermogen aan de
+                # AC-kant over deze stap.
+                extra = (vrij - rest_dag[k]) / (dt * eta * eta_accu)
+                if extra < laden:
+                    factor = extra / laden if extra > 0 else 0.0
+                    for i in range(3):
+                        if wens[i] < 0:
+                            wens[i] *= factor
+
         # --- 2b. Spanningssteun: de panelen aan het net houden ---------------
         if steun:
             # Hoeveel moet deze fase van het net afnemen om de spanning op de
@@ -864,6 +985,11 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
                 ac = p_omvormer
             elif ac < -p_omvormer:
                 ac = -p_omvormer
+            if begrensd and ac > ac_grens[i]:
+                # Teruggeregelde hybride omvormer: niet meer naar de AC-kant
+                # dan de grens van deze poging. De rest van de zonnestroom
+                # gaat hieronder de accu in, voor zover die ruimte heeft.
+                ac = ac_grens[i]
             if hybride and not aan[i] and ac > 0:
                 # Een hybride omvormer die door overspanning is afgeschakeld
                 # levert niets aan de AC-kant. De zonnestroom kan dan alleen
@@ -931,6 +1057,12 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
                     # opnemen: de panelen worden teruggeregeld.
                     afgeregeld += dc - p_omvormer / eta
                     ac = p_omvormer
+                if begrensd and ac > ac_grens[i]:
+                    # Teruggeregelde hybride omvormer: wat boven de grens
+                    # uitkomt en niet de accu in kon, gaat verloren door
+                    # overspanning.
+                    uitgeschakeld += (ac - ac_grens[i]) / eta
+                    ac = ac_grens[i]
             else:
                 ac = dc / eta
             ac_uit[i] = ac
@@ -958,22 +1090,94 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
                 net_reeks[i][k] += minder
 
         # --- 7. Netcongestie: houdt de spanning het? -------------------------
+        # Twee manieren om onder de grens te komen (``Zon.bij_overspanning``):
+        #
+        # - Uitschakelen: de fase gaat voor deze hele stap uit en de stap
+        #   wordt één keer opnieuw gerekend. Alles of niets: ook als een
+        #   klein beetje minder leveren genoeg was geweest, is de hele
+        #   productie van die fase weg.
+        # - Terugregelen: de omvormer levert precies zoveel minder dat de
+        #   spanning op de grens uitkomt. Ligt de straat zelf al boven de
+        #   grens, dan is er alleen ruimte voor zover het huis van het net
+        #   afneemt: de panelen dekken dan hooguit een deel van het eigen
+        #   verbruik, en zonder verbruik gaan ze helemaal dicht, net als bij
+        #   uitschakelen.
+        #
+        # Wat er teruggeregeld wordt, verschilt per architectuur. Een aparte
+        # PV-omvormer regelt de panelen zelf terug: wat hij minder levert, is
+        # weg. Een hybride omvormer begrenst wat hij aan de AC-kant levert; de
+        # zonnestroom die daardoor niet naar het net kan, gaat aan de DC-kant
+        # de accu in zolang die ruimte heeft, en is pas daarna verloren. Dat
+        # is dezelfde voorsprong die hybride bij uitschakelen heeft.
+        #
+        # Afgewezen (zo was het in de eerste opzet): ook bij hybride de
+        # panelen zelf terugregelen. De accu kon de teruggeregelde zon dan
+        # niet opnemen, en een uitgeschakelde hybride omvormer benutte meer
+        # zon dan een terugregelende; dat is de omgekeerde wereld.
+        #
+        # Afgewezen: het teveel na de eerste doorrekening gewoon van de
+        # teruglevering aftrekken, zonder de stap opnieuw te rekenen. De
+        # batterij zou dan blijven laden met zon die er niet meer is, en dus
+        # ongemerkt uit het net laden.
         if congestie:
             te_hoog = False
+            bijsturen = False
             for i in range(3):
                 # Spanning op de eigen aansluiting: die van de straat, omlaag
                 # door afname en omhoog door teruglevering.
                 spanning = spanning_straat[k] - net_reeks[i][k] * volt_per_kw
                 spanning_reeks[i][k] = spanning
-                # Een omvormer die nu levert en boven de grens zit, moet eraf:
-                # de PV-omvormer van deze fase, of de hybride omvormer.
+                # Een omvormer die nu levert en boven de grens zit, moet eraf
+                # of moet minder leveren: de PV-omvormer van deze fase, of de
+                # hybride omvormer.
                 levert = ac_uit[i] > 0 and pv_k[i] > 0 if hybride else pv_ac_k[i] > 0
-                if aan[i] and levert and spanning > uitschakel_v:
-                    aan[i] = False
-                    te_hoog = True
+                if not regelen:
+                    if aan[i] and levert and spanning > uitschakel_v:
+                        aan[i] = False
+                        te_hoog = True
+                elif pogingen > REGEL_POGINGEN:
+                    # De laatste poging: de uitkomst staat vast.
+                    pass
+                elif levert and spanning > uitschakel_v + REGEL_TOLERANTIE_V:
+                    # Te hoog: deze fase moet minder zon leveren dan nu.
+                    deel_hoog[i] = deel[i]
+                    if pogingen == REGEL_POGINGEN:
+                        # Niet gevonden binnen het aantal pogingen: neem het
+                        # grootste deel waarvan bekend is dat het past.
+                        deel[i] = deel_laag[i]
+                    elif deel[i] == 1.0:
+                        # Deze fase is voor het eerst te hoog. Eerste
+                        # schatting: precies zoveel minder leveren als de
+                        # spanning te hoog is. Dat klopt meteen als de
+                        # batterij niet reageert (vol, afwezig of op haar
+                        # grens), en dat is bij overspanning het gewone
+                        # geval. Is er meer nodig dan er geleverd wordt, dan
+                        # gaat de omvormer helemaal dicht.
+                        levert_nu = ac_uit[i] if hybride else pv_ac_k[i]
+                        ac_eerst[i] = levert_nu
+                        minder = (spanning - uitschakel_v) / volt_per_kw
+                        deel[i] = 1.0 - minder / levert_nu if levert_nu > minder else 0.0
+                    else:
+                        deel[i] = 0.5 * (deel_laag[i] + deel_hoog[i])
+                    bijsturen = True
+                elif deel[i] < 1.0 and pogingen < REGEL_POGINGEN and spanning < uitschakel_v - REGEL_BAND_V:
+                    # Te ver teruggeregeld: de batterij laadde minder bij dan
+                    # verwacht, of het verbruik trekt de spanning omlaag. Er
+                    # kan weer wat zon bij.
+                    deel_laag[i] = deel[i]
+                    deel[i] = 0.5 * (deel_laag[i] + deel_hoog[i])
+                    bijsturen = True
             if te_hoog and not opnieuw:
                 # Dezelfde stap nog een keer, nu met die fase(n) uit. Daarna
                 # staat de uitkomst vast: een tweede herhaling is er niet.
+                opnieuw = True
+                continue
+            if bijsturen:
+                # Dezelfde stap nog een keer met het nieuwe deel van de
+                # zonnestroom. De batterij reageert daarop (ze laadt minder
+                # als er minder zon is), dus het juiste deel wordt gezocht:
+                # na de eerste schatting door het interval te halveren.
+                pogingen += 1
                 opnieuw = True
                 continue
         else:
@@ -983,6 +1187,17 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
         # --- 8. De stap is rond: boek hem definitief -------------------------
         for g in range(len(groepen)):
             energie[g] = energie_nieuw[g]
+        if pogingen:
+            # Teruggeregeld door een aparte PV-omvormer: het verschil tussen
+            # de volle en de geleverde zonnestroom is verloren door
+            # overspanning. Het telt in dezelfde reeks als de productie van
+            # een uitgeschakelde omvormer, zodat beide keuzes hetzelfde getal
+            # vullen en te vergelijken zijn. (Bij hybride is het verlies al
+            # in stap 6 geboekt en is dit verschil nul.)
+            vol_ac = pv_ac[k]
+            for i in range(3):
+                uitgeschakeld += vol_ac[i] - pv_ac_k[i]
+            pogingen = 0
         batterij_reeks[k] = totaal_accu
         afgeregeld_reeks[k] = afgeregeld
         uitgeschakeld_reeks[k] = uitgeschakeld

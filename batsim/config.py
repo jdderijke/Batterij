@@ -73,6 +73,12 @@ REGELINGEN = {
     "per_fase": "Per fase (elke fase apart naar nul)",
     "totaal": "Op het totaal (gelijk verdeeld over de fasen)",
 }
+# Wat de omvormer van de panelen doet als de netspanning op de aansluiting
+# boven de uitschakelspanning komt (alleen bij netcongestie).
+OVERSPANNING = {
+    "uitschakelen": "Uitschakelen: de omvormer gaat van het net",
+    "terugregelen": "Terugregelen: de omvormer levert minder, tot op de grens",
+}
 LAADSTRATEGIEEN = {
     "direct": "Direct laden bij thuiskomst",
     "goedkoop": "Laden in de goedkoopste uren",
@@ -224,6 +230,16 @@ class Zon:
     # Boven deze netspanning moet een omvormer zich afschakelen. De norm is
     # 230 V + 10% = 253 V. Telt alleen mee als netcongestie is aangezet.
     uitschakelspanning_v: float = 253.0
+    # Wat de omvormer boven die spanning doet (sleutel uit ``OVERSPANNING``).
+    # "uitschakelen": de hele productie van die fase valt weg zolang de
+    # spanning te hoog is; zo werkt de wettelijke beveiliging en zo deden
+    # oudere omvormers het altijd. "terugregelen": de omvormer levert precies
+    # zoveel minder dat de spanning op de grens blijft (de P(U)-regeling van
+    # nieuwere omvormers); alleen het teveel gaat verloren. De standaard is
+    # uitschakelen: dat was het gedrag voordat deze keuze bestond, zodat
+    # bewaarde instellingen dezelfde uitkomst houden. Telt alleen mee als
+    # netcongestie is aangezet.
+    bij_overspanning: str = "uitschakelen"
 
 
 @dataclass
@@ -278,6 +294,13 @@ class Batterij:
     spanningssteun: bool = False
     # Zoveel volt blijft de batterij onder de uitschakelspanning.
     spanningssteun_marge_v: float = 0.5
+    # Bij de spanningssteun: ruimte in de accu vrijhouden voor de uren met
+    # overspanning, in plaats van 's ochtends meteen vol te laden. Zonder dit
+    # is de accu op een zonnige dag al vol als de overspanning begint en kan
+    # de steun niets meer doen. Telt alleen mee als ``spanningssteun`` aan
+    # staat; een aparte schakelaar, omdat het een voorspelling van de dag
+    # vraagt die niet elke batterij heeft (zie ``simulatie.simuleer``).
+    ruimte_bewaren: bool = False
 
 
 @dataclass

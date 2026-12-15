@@ -458,6 +458,19 @@ VELDEN: dict[str, str] = {
         "Alleen als 'Netcongestie' verderop aan staat. Hoe lager deze grens, hoe vaker de panelen uitvallen. "
         "In het Overzicht staat het verlies onder 'Zon uit door overspanning'.",
     ),
+    "Zon.bij_overspanning": _veld(
+        "Wat de omvormer van de panelen doet als de spanning op je aansluiting boven de uitschakelspanning komt. "
+        "Uitschakelen: de omvormer gaat van het net en levert op die fase niets meer zolang de spanning te hoog is. "
+        "Terugregelen: de omvormer levert precies zoveel minder dat de spanning op de grens blijft; alleen het teveel gaat verloren.",
+        "Uitschakelen als je niet weet wat je omvormer doet; dat is de voorzichtige keuze en zo werken oudere omvormers. "
+        "Terugregelen als de omvormer een spanningsafhankelijke vermogensregeling heeft (vaak 'P(U)' of 'volt-watt' genoemd); "
+        "veel nieuwere omvormers hebben die, soms moet de installateur haar aanzetten.",
+        "Alleen als 'Netcongestie' verderop aan staat. Het verschil is groot als je eigen teruglevering de spanning over de grens tilt: "
+        "veel panelen op een lange of dunne kabel. Uitschakelen kost dan de hele productie, terugregelen alleen het teveel. "
+        "Ligt de spanning in de straat zelf al boven de grens, dan maakt de keuze minder uit: ook een terugregelende omvormer "
+        "levert dan niets terug en dekt hooguit nog een deel van je eigen verbruik. Het verlies staat in het Overzicht onder 'Zon uit door overspanning'; op het tabblad Scenario's "
+        "zijn beide keuzes naast elkaar te zetten.",
+    ),
     # ----------------------------------------------------------------- Batterij
     "Batterij.aanwezig": _veld(
         "Een thuisbatterij slaat stroom op om die later te gebruiken: zonnestroom van overdag voor de avond, of goedkope stroom voor dure uren.",
@@ -624,7 +637,21 @@ VELDEN: dict[str, str] = {
         "Werkt naast de gekozen strategie.",
         "Alleen als 'Netcongestie' aan staat. Het effect zie je in het Overzicht bij 'Zon uit door overspanning'. "
         "Bij aparte omvormers helpt het duidelijk; bij een hybride opstelling weinig, omdat die de zonnestroom bij uitschakeling "
-        "toch al rechtstreeks in de accu stopt. Een volle batterij kan niet meer helpen.",
+        "toch al rechtstreeks in de accu stopt. Een volle batterij kan niet meer helpen; zie daarvoor de schakelaar "
+        "'Ruimte bewaren voor de uren met overspanning', die verschijnt als deze aan staat.",
+    ),
+    "Batterij.ruimte_bewaren": _veld(
+        "Een uitbreiding van 'Batterij houdt de panelen aan het net'. Zonder deze schakelaar laadt de batterij vanaf de ochtend met "
+        "het eerste zonne-overschot en is ze vaak al vol als de overspanning begint; ze kan de panelen dan niet meer helpen. "
+        "Met deze schakelaar levert ze het overschot van de ochtend terug en houdt ze ruimte vrij voor de zon die later die dag "
+        "verloren dreigt te gaan. Die laadt ze dan op het moment van de overspanning.",
+        "Aan als er op zonnige dagen veel zon verloren gaat terwijl de batterij al vol is. Het vraagt een batterij met een slimme "
+        "sturing die de dag vooruit kan inschatten. Werkt naast de gekozen strategie en alleen als de schakelaar erboven aan staat.",
+        "Alleen als 'Netcongestie' aan staat. Je ziet het in het Overzicht aan een lagere 'Zon uit door overspanning' en een hogere "
+        "teruglevering: de accu raakt nog steeds vol, maar met stroom die anders verloren ging, en de ochtendstroom gaat het net op. "
+        "Het voordeel in euro's is daardoor bescheiden. Er wordt gerekend met een perfecte voorspelling van zon, verbruik en "
+        "netspanning; de uitkomst is dus een bovengrens. Zolang er ruimte bewaard wordt, laadt de batterij ook niet voor handel "
+        "of piek shaving.",
     ),
     "Batterij.spanningssteun_marge_v": _veld(
         "Hoeveel volt de batterij onder de uitschakelspanning van de panelen probeert te blijven.",
@@ -947,6 +974,17 @@ VELDEN: dict[str, str] = {
         "Laat het veld leeg om het aantal panelen niet te variëren.",
         "Elk veld krijgt dat veelvoud aan panelen (afgerond op hele panelen). Wat je al in bezit hebt blijft gelijk; "
         "alleen extra panelen tellen mee als investering.",
+    ),
+    # Hoort bij de panelen en staat daarom vóór de velden van de batterij; het
+    # veld is er alleen met panelen en met netcongestie aan.
+    "Scenario.overspanningen": _veld(
+        "Het andere gedrag van de omvormer bij overspanning dan dat van de baseline: uitschakelen, of terugregelen tot op de grens. "
+        "In de tabel met uitkomsten staat per scenario welk van de twee geldt.",
+        "Vink de keuze aan om haar als alternatief mee te rekenen; laat het veld leeg om het gedrag van de baseline te houden. "
+        "Het gedrag van de baseline staat niet in de lijst. Zie de uitleg bij 'Bij overspanning' onder Zonnepanelen op het tabblad "
+        "Instellingen. Dit veld is er alleen als de zonnepanelen en 'Netcongestie' bij Instellingen aan staan.",
+        "Aanvinken verdubbelt het aantal scenario's, ook die zonder batterij: het gedrag hoort bij de omvormer van de panelen. "
+        "Het verschil zie je in de kolom 'Zon uit door overspanning' en in de besparing.",
     ),
     "Scenario.topologieen": _veld(
         "De andere opstelling dan die in de instellingen van de batterij: één batterij met drie omvormers, of drie losse batterijen.",
@@ -1287,7 +1325,9 @@ UITKOMSTEN: dict[str, str] = {
         "Niet inbegrepen: verlies door overspanning (dat staat hiernaast) en het aftoppen door een krap gekozen losse PV-omvormer.",
     ),
     "uitgeschakeld": _uitkomst(
-        "Zonnestroom die verloren ging doordat de omvormer zichzelf had uitgeschakeld omdat de netspanning te hoog was (netcongestie).",
+        "Zonnestroom die verloren ging doordat de netspanning te hoog was (netcongestie): de productie van een omvormer die zichzelf "
+        "had uitgeschakeld, of wat een omvormer minder leverde om op de grens te blijven. Welke van de twee geldt, kies je bij "
+        "'Bij overspanning' onder Zonnepanelen.",
         f"Kilowattuur (kWh), {_JAAR}. Altijd nul zolang 'Netcongestie' bij de Instellingen uit staat.",
         "Lager is beter. " + _VERSCHIL + " Een negatief verschil betekent dat de batterij de panelen vaker aan het net heeft gehouden. "
         "Elke verloren kWh is zonnestroom die je anders zelf had gebruikt of teruggeleverd.",
@@ -1353,7 +1393,7 @@ UITKOMSTEN: dict[str, str] = {
         "honderden uren is een zwaar geval.",
     ),
     "uren_panelen_uit": _uitkomst(
-        "Hoe lang de panelen op minstens één fase waren uitgeschakeld door te hoge spanning op je eigen aansluiting.",
+        "Hoe lang de panelen op minstens één fase waren uitgeschakeld of teruggeregeld door te hoge spanning op je eigen aansluiting.",
         f"Uren, opgeteld {_JAAR}.",
         "Dit kan hoger zijn dan de uren in de straat, doordat je eigen teruglevering de spanning extra opdrijft, "
         "of lager als een batterij de spanning omlaag houdt.",

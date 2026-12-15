@@ -249,6 +249,21 @@ zonder de blokken te openen.
   ![De apparatentabel met het jaarverbruik per rij](docs/screenshots/apparaten.png)
 
 - **Netcongestie** – of panelen op zonnige dagen uitvallen door overspanning.
+  Wat de omvormer dan doet, kies je onder Zonnepanelen bij **Bij
+  overspanning**: *uitschakelen* (de hele productie van die fase valt weg
+  zolang de spanning te hoog is) of *terugregelen* (de omvormer levert precies
+  zoveel minder dat de spanning op de grens blijft). Bij veel panelen op een
+  lange kabel scheelt dat veel. Ligt de spanning in de straat zelf al boven
+  de grens, dan levert ook een terugregelende omvormer niets terug; hij kan
+  dan hooguit nog een deel van het eigen verbruik dekken.
+
+  Onder Batterij staat wat de batterij ertegen doet. Met **Batterij houdt de
+  panelen aan het net** laadt ze bij op het moment dat de spanning te hoog
+  wordt. Staat die schakelaar aan, dan verschijnt **Ruimte bewaren voor de
+  uren met overspanning**: de batterij laadt dan 's ochtends niet meteen vol,
+  maar levert dat overschot terug en bewaart ruimte voor de zon die later op
+  de dag verloren dreigt te gaan. Daarbij wordt met een perfecte voorspelling
+  van de dag gerekend; de uitkomst is een bovengrens.
 - **Tarieven** – het soort contract, de prijzen, salderen en terugleverkosten.
 - **Investering** – de aanschafprijzen en de levensduur waarmee gerekend
   wordt. Wat je al in bezit hebt, telt niet mee als investering.
@@ -329,7 +344,10 @@ klik dan eerst op **Herbereken alles**.
 
 1. Vul bij **aantal panelen** een of meer factoren in: 0.5 is de helft van de
    panelen van de baseline, 1.5 is anderhalf keer zoveel. Decimalen met een
-   punt. Dit veld is er alleen als de zonnepanelen aan staan.
+   punt. Dit veld is er alleen als de zonnepanelen aan staan. Staat ook
+   netcongestie aan, dan kun je er een **ander gedrag bij overspanning** bij
+   kiezen (uitschakelen of terugregelen); dat telt ook in scenario's zonder
+   batterij.
 2. Vul de **batterijgroottes** in, gescheiden door komma's (0 = geen
    batterij).
 3. Kies zo nodig een **andere topologie**, **andere omvormers** of een

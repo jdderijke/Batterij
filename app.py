@@ -49,6 +49,7 @@ from batsim.config import (
     CONTRACTEN,
     KNMI_STATIONS,
     KOPPELINGEN,
+    OVERSPANNING,
     LAADSTRATEGIEEN,
     REGELINGEN,
     STRATEGIEEN,
@@ -755,8 +756,12 @@ def toon_instellingen(cfg: Config, weer: pd.DataFrame | None = None) -> None:
         getal(k1, z, "mppt_rendement", "Rendement MPPT, hybride (0–1)", 0.01, 0.5, 1.0)
         getal(k2, z, "temperatuurcoefficient", "Temperatuurcoëfficiënt (per °C)", 0.0005, -0.01, 0.0)
         getal(k3, z, "noct_c", "Celtemperatuur NOCT (°C)", 1.0, 30.0)
-        k1, _, _ = st.columns(3)
+        # De uitschakelspanning en wat de omvormer daarboven doet horen bij
+        # elkaar en staan naast elkaar. De keuzelijst krijgt twee kolommen
+        # breedte, omdat haar teksten lang zijn.
+        k1, k2 = st.columns([1, 2])
         getal(k1, z, "uitschakelspanning_v", "Uitschakelspanning omvormer (V)", 0.5, 230.0)
+        keuze(k2, z, "bij_overspanning", "Bij overspanning", OVERSPANNING)
 
     b = cfg.batterij
     for _ in tegel("batterij", "Batterij en omvormers", b, "aanwezig", kentallen=kern["batterij"]):
@@ -839,6 +844,11 @@ def toon_instellingen(cfg: Config, weer: pd.DataFrame | None = None) -> None:
         schakelaar(k1, b, "spanningssteun", "Batterij houdt de panelen aan het net")
         if b.spanningssteun:
             getal(k2, b, "spanningssteun_marge_v", "Marge onder de uitschakelspanning (V)", 0.1)
+            # Ruimte bewaren is een uitbreiding van de steun en staat er
+            # daarom alleen als de steun aan staat: zonder steun doet de
+            # schakelaar niets. Een aparte schakelaar en geen vast onderdeel
+            # van de steun, omdat het een voorspelling van de dag vraagt.
+            schakelaar(st, b, "ruimte_bewaren", "Ruimte bewaren voor de uren met overspanning")
             if not cfg.netcongestie.actief:
                 st.caption("Netcongestie staat uit; deze instelling doet nu niets.")
 
@@ -1455,7 +1465,7 @@ def toon_fasen(uit: Uitkomst, weer: pd.DataFrame, prijzen: pd.DataFrame, onbalan
         kolommen[0].metric(
             "Straat boven de grens", f"{nl(k['uren_overspanning_straat'])} uur per jaar", help=bij_uitkomst("uren_overspanning_straat")
         )
-        kolommen[1].metric("Panelen (deels) uit", f"{nl(k['uren_panelen_uit'])} uur per jaar", help=bij_uitkomst("uren_panelen_uit"))
+        kolommen[1].metric("Panelen uit of teruggeregeld",f"{nl(k['uren_panelen_uit'])} uur per jaar", help=bij_uitkomst("uren_panelen_uit"))
         kolommen[2].metric("Zonnestroom verloren per jaar", f"{nl(k['uitgeschakeld_kwh'])} kWh", help=bij_uitkomst("uitgeschakeld"))
         kolommen[3].metric("Hoogste spanning", f"{nl(k['hoogste_spanning_v'], 1)} V", help=bij_uitkomst("hoogste_spanning"))
         fig = go.Figure()
@@ -1564,6 +1574,10 @@ def _baseline_tekst(uit: Uitkomst) -> str:
     if basis.zon.aanwezig:
         panelen = sum(v.aantal_panelen for v in basis.zon.velden)
         delen = [f"**Panelen:** {panelen} stuks ({nl(uit.kentallen['kwp'], 1)} kWp)"]
+        if basis.netcongestie.actief:
+            # Alleen met netcongestie doet deze keuze iets; dan is ze ook als
+            # alternatief te kiezen en hoort ze in de samenvatting.
+            delen.append(f"**Bij overspanning:** {OVERSPANNING[basis.zon.bij_overspanning].split(':')[0].lower()}")
     else:
         delen = ["**Panelen:** geen"]
     if b.aanwezig and b.capaciteit_kwh > 0:
@@ -1630,6 +1644,7 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
     topologieen: list[str] = []
     koppelingen: list[str] = []
     strategieen: list[str] = []
+    overspanningen: list[str] = []
     # De twee lijsten beginnen leeg, net als de keuzelijsten eronder: alles wat
     # hier staat is een alternatief dat de gebruiker zelf heeft gekozen. Het
     # voorbeeld staat in de naam van het veld. Afgewezen: een vooraf ingevulde
@@ -1641,6 +1656,20 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
             key="sc_panelen",
             help=bij_veld("Scenario.factoren"),
         )
+        if basis.netcongestie.actief:
+            # Wat de omvormer van de panelen bij overspanning doet. Het veld
+            # staat bij de panelen en niet bij de batterij, omdat het ook
+            # zonder batterij telt. Het is er alleen met netcongestie aan:
+            # zonder overspanning geeft elke keuze dezelfde uitkomst. Net als
+            # de keuzelijsten van de batterij toont het alleen wat níet al in
+            # de baseline zit, met de waarde van de baseline in de sleutel.
+            overspanningen = st.multiselect(
+                "Ander gedrag bij overspanning",
+                [o for o in OVERSPANNING if o != basis.zon.bij_overspanning],
+                format_func=OVERSPANNING.get,
+                key=f"sc_overspanning_{basis.zon.bij_overspanning}",
+                help=bij_veld("Scenario.overspanningen"),
+            )
     cap_tekst = st.text_input(
         "Batterijgroottes (kWh, gescheiden door komma, 0 = geen batterij)", key="sc_batterij", help=bij_veld("Scenario.capaciteiten")
     )
@@ -1700,7 +1729,7 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
     # Dezelfde lijst als die de berekening afloopt, zodat het getal op de knop
     # klopt. De waarde van de baseline in een lijst (factor 1, de huidige
     # batterijgrootte) levert geen extra scenario op.
-    lijst = combinaties(basis, capaciteiten, factoren, topologieen, koppelingen, strategieen)
+    lijst = combinaties(basis, capaciteiten, factoren, topologieen, koppelingen, strategieen, overspanningen)
     if not lijst and not met_batterij and (topologieen or koppelingen or strategieen):
         # Zonder batterij doen topologie, omvormers en strategie er niet toe
         # (zie ``combinaties``); alleen zo'n keuze levert dus niets op. De
@@ -1718,7 +1747,7 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
         # de onbalansmarkt handelt. Ontbreken ze, dan zegt de melding wat de
         # gebruiker moet doen en wordt er niets doorgerekend.
         onbalans = None
-        if any(cap > 0 and strat == "onbalans" for cap, _, _, _, strat in lijst):
+        if any(cap > 0 and strat == "onbalans" for cap, _, _, _, strat, _ in lijst):
             try:
                 onbalans = haal_onbalans(basis.algemeen.jaar)
             except OnbalansOntbreekt as fout:
@@ -1734,6 +1763,7 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
             topologieen,
             koppelingen,
             strategieen,
+            overspanningen,
             voortgang=lambda klaar, totaal: balk.progress(klaar / totaal, text=f"Scenario {klaar} van {totaal}"),
             onbalans=onbalans,
             # De baseline en haar referentie zonder investering zijn al
@@ -1769,6 +1799,8 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
     etiket = [
         ("BASELINE · " if r["Scenario"] == BASELINE else "")
         + f"{nl(r['Panelen (kWp)'], 1)} kWp · "
+        # De kolom is er alleen met netcongestie (zie ``vergelijk_scenarios``).
+        + (f"{r['Bij overspanning'].lower()} · " if "Bij overspanning" in r else "")
         + (
             f"{nl(r['Batterij (kWh)'])} kWh · {r['Topologie'].split(',')[0].split(' met')[0]} · {r['Koppeling']} · {r['Strategie']}"
             if r["Batterij (kWh)"] > 0
@@ -1820,6 +1852,7 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
             # decimalen; daarom staat het hier ook voor deze twee kolommen.
             "Panelen (kWp)": st.column_config.NumberColumn(format="%.2f"),
             "Batterij (kWh)": st.column_config.NumberColumn(format="%.1f"),
+            "Bij overspanning": st.column_config.TextColumn(help=bij_veld("Scenario.overspanningen")),
             "Kosten (€/jaar)": st.column_config.NumberColumn(format="%.0f", help=bij_uitkomst("kosten")),
             "Besparing (€/jaar)": st.column_config.NumberColumn(format="%.0f", help=bij_uitkomst("besparing")),
             "Investering (€)": st.column_config.NumberColumn(format="%.0f", help=bij_uitkomst("meerinvestering")),

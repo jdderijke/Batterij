@@ -436,6 +436,67 @@ def test_netcongestie_schakelt_panelen_uit():
     assert zonder.kentallen["zon_kwh"] > met.kentallen["zon_kwh"]
 
 
+def test_terugregelen_verliest_minder_dan_uitschakelen():
+    """Een terugregelende omvormer verliest alleen het teveel, en blijft daarbij op de grens.
+
+    De netimpedantie is hier hoog gekozen, zodat de eigen teruglevering de
+    spanning ruim over de grens tilt: dat is het geval waarin uitschakelen de
+    hele productie kost en terugregelen maar een deel.
+    """
+    weer, prijzen = _nepdata()
+    cfg = _congestie_cfg()
+    cfg.netcongestie.netimpedantie_ohm = 0.6
+    grens = cfg.zon.uitschakelspanning_v
+    uit = voer_uit(zonder_batterij(cfg), weer, prijzen)
+    cfg.zon.bij_overspanning = "terugregelen"
+    regel = voer_uit(zonder_batterij(cfg), weer, prijzen)
+
+    assert 0 < regel.kentallen["uitgeschakeld_kwh"] < uit.kentallen["uitgeschakeld_kwh"]
+    assert regel.kentallen["zon_kwh"] > uit.kentallen["zon_kwh"]
+    # Wat er niet geleverd is, staat als verlies geboekt: benut plus verloren
+    # is in beide gevallen de volle productie.
+    dt = uit.profielen.basis.dt_h
+    for uitkomst in (uit, regel):
+        r = uitkomst.reeksen
+        vol = (uitkomst.profielen.pv_ac.sum() + uitkomst.profielen.pv_dc.sum()) * dt
+        assert (r["zon"] + r["uitgeschakeld"] + r["afgeregeld"]).sum() * dt == pytest.approx(vol)
+    # Geen fase levert terug boven de grens.
+    r = regel.reeksen
+    for fase in (1, 2, 3):
+        levert_terug = r[f"net_l{fase}"] < -1e-6
+        assert r.loc[levert_terug, f"spanning_l{fase}"].max() <= grens + 0.01
+    # Ligt de straat zelf boven de grens, dan levert geen fase terug. De
+    # panelen mogen dan nog wel een deel van het eigen verbruik dekken: wat
+    # het huis afneemt trekt de spanning omlaag, en tot de grens is er ruimte.
+    boven = r["spanning_straat"] > grens
+    assert boven.any()
+    assert r.loc[boven, ["net_l1", "net_l2", "net_l3"]].to_numpy().min() >= -1e-6
+
+
+@pytest.mark.parametrize("koppeling", ["ac", "hybride"])
+def test_terugregelen_met_batterij_laadt_niet_uit_het_net(koppeling):
+    """Bij eigen verbruik blijft de batterij op zonne-overschot laden, ook als de panelen teruggeregeld worden."""
+    weer, prijzen = _nepdata()
+    cfg = _congestie_cfg(koppeling=koppeling)
+    cfg.netcongestie.netimpedantie_ohm = 0.6
+    cfg.zon.bij_overspanning = "terugregelen"
+    uit = voer_uit(cfg, weer, prijzen)
+    r = uit.reeksen
+    assert uit.kentallen["uitgeschakeld_kwh"] > 0
+    laadt = r["batterij"] < -0.05
+    if koppeling == "ac":
+        # Laden (negatief batterijvermogen) terwijl het huis van het net
+        # afneemt, zou betekenen dat de accu uit het net laadt.
+        assert r.loc[laadt, "net"].max() < 0.05
+    else:
+        # Hybride: bij overspanning in de straat begrenst de omvormer wat hij
+        # aan de AC-kant levert. Het huis neemt dan van het net af terwijl de
+        # zon aan de DC-kant de accu in gaat; dat is geen laden uit het net.
+        # De accu laadt dus nooit met meer dan de panelen op dat moment geven.
+        zon_dc = uit.profielen.pv_dc.sum(axis=1)
+        assert (-r["batterij"] - zon_dc)[laadt].max() < 0.05
+
+
 def test_spanningssteun_redt_zonneproductie():
     """Aparte omvormers: met spanningssteun gaat er minder zon verloren dan zonder."""
     weer, prijzen = _nepdata()
@@ -445,6 +506,50 @@ def test_spanningssteun_redt_zonneproductie():
     met_steun = voer_uit(cfg, weer, prijzen).kentallen
     assert met_steun["uitgeschakeld_kwh"] < zonder_steun["uitgeschakeld_kwh"]
     assert met_steun["zon_kwh"] > zonder_steun["zon_kwh"]
+
+
+@pytest.mark.parametrize("koppeling", ["ac", "hybride"])
+@pytest.mark.parametrize("gedrag", ["uitschakelen", "terugregelen"])
+def test_ruimte_bewaren_redt_zon_die_anders_verloren_ging(koppeling, gedrag):
+    """Met ruimte bewaren is de accu niet al vol als de overspanning begint.
+
+    Een kleine accu en een hoge netimpedantie: zonder bewaren is de accu vol
+    voor het middaguur en gaat het teveel verloren. Met bewaren levert de
+    batterij de ochtendstroom terug en laadt ze wat anders verloren ging.
+    """
+    weer, prijzen = _nepdata()
+    cfg = _congestie_cfg(koppeling=koppeling, capaciteit_kwh=8.0, spanningssteun=True)
+    cfg.netcongestie.netimpedantie_ohm = 0.6
+    cfg.zon.bij_overspanning = gedrag
+    zonder = voer_uit(cfg, weer, prijzen).kentallen
+    cfg.batterij.ruimte_bewaren = True
+    met = voer_uit(cfg, weer, prijzen).kentallen
+    assert met["uitgeschakeld_kwh"] < zonder["uitgeschakeld_kwh"]
+    assert met["zon_kwh"] > zonder["zon_kwh"]
+    # De gewonnen zon gaat het net op.
+    assert met["teruglevering_kwh"] > zonder["teruglevering_kwh"]
+    if koppeling == "hybride":
+        # Het bewaren kost geen eigen verbruik van betekenis. Alleen bij
+        # hybride te toetsen: bij aparte omvormers trekt de steun bewust
+        # netstroom om de panelen aan te houden (stap 2b van de tijdlus), en
+        # met bewaarde ruimte kan ze dat vaker.
+        assert met["afname_kwh"] < zonder["afname_kwh"] * 1.05 + 1.0
+
+
+def test_ruimte_bewaren_doet_niets_zonder_steun_of_congestie():
+    """De schakelaar is een uitbreiding van de steun: zonder steun of zonder netcongestie verandert er niets."""
+    weer, prijzen = _nepdata()
+    cfg = _congestie_cfg(capaciteit_kwh=8.0, spanningssteun=False)
+    zonder = voer_uit(cfg, weer, prijzen).kentallen
+    cfg.batterij.ruimte_bewaren = True
+    assert voer_uit(cfg, weer, prijzen).kentallen["kosten_eur"] == zonder["kosten_eur"]
+
+    cfg.batterij.spanningssteun = True
+    cfg.batterij.ruimte_bewaren = False
+    cfg.netcongestie.actief = False
+    zonder = voer_uit(cfg, weer, prijzen).kentallen
+    cfg.batterij.ruimte_bewaren = True
+    assert voer_uit(cfg, weer, prijzen).kentallen["kosten_eur"] == zonder["kosten_eur"]
 
 
 def test_hybride_redt_zon_ook_zonder_steun():
