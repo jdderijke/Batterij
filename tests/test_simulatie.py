@@ -19,7 +19,7 @@ from batsim.config import Apparaat, Config, Huishouden
 from batsim.data import importeer_onbalans, kwartier_naar_tijdstap
 from batsim.huis import warmteverlies_w_per_k
 from batsim.resultaat import in_bezit, investering
-from batsim.simulatie import plan_handel, voer_uit, zonder_batterij
+from batsim.simulatie import plan_handel, voer_uit, voorspel_premie, zonder_batterij
 
 
 def _nepdata(dagen: int = 14, zomer: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -269,6 +269,41 @@ def test_onbalans_handel(tijdstap_min):
         minder = voer_uit(cfg, weer, prijzen, onbalans).kentallen
         assert minder["handelsresultaat_eur"] < uit.kentallen["handelsresultaat_eur"]
         assert minder["kosten_eur"] > uit.kentallen["kosten_eur"]
+
+
+def test_onbalans_voorspelkwaliteit():
+    """Een slechtere prijsvoorspelling levert minder op; de afrekening blijft op de werkelijke prijs.
+
+    Waarom dit bestaat:
+        Met de werkelijke prijzen in het plan is handel op de onbalansmarkt
+        een bovengrens die niemand haalt. De voorspelkwaliteit moet die
+        bovengrens omlaag brengen zonder de afrekening aan te raken.
+    """
+    weer, prijzen = _nepdata(dagen=4)
+    onbalans = _nep_onbalans(prijzen)
+    # De premie zelf: bij kwaliteit 1 onveranderd, bij 0 alleen het gemiddelde,
+    # daartussen met precies de gevraagde samenhang met de werkelijkheid.
+    werkelijk = np.random.default_rng(5).normal(0.0, 0.1, size=20000)
+    volgorde = np.random.default_rng(6).permutation(len(werkelijk))
+    assert voorspel_premie(werkelijk, 1.0, volgorde) is werkelijk
+    assert np.allclose(voorspel_premie(werkelijk, 0.0, volgorde), werkelijk.mean())
+    half = voorspel_premie(werkelijk, 0.5, volgorde)
+    assert np.corrcoef(half, werkelijk)[0, 1] == pytest.approx(0.5, abs=0.03)
+
+    kosten = {}
+    for kwaliteit in (1.0, 0.5, 0.0):
+        cfg = _cfg(strategie="onbalans", slijtage_eur_per_kwh=0.0, max_laad_c_rate=1.0, max_ontlaad_c_rate=1.0)
+        cfg.algemeen.tijdstap_min = 15
+        cfg.auto.aanwezig = False
+        cfg.batterij.onbalans_voorspelkwaliteit = kwaliteit
+        uit = voer_uit(cfg, weer, prijzen, onbalans)
+        r = uit.reeksen
+        kosten[kwaliteit] = uit.kentallen["kosten_eur"]
+        # Ook met een voorspelling in het plan: de rekening is de meter min
+        # het handelsresultaat tegen de werkelijke prijs.
+        meter = np.where(r["net"] > 0, r["net"] * r["koop"], r["net"] * r["verkoop"]) * uit.profielen.basis.dt_h
+        assert np.allclose(r["kosten"], meter - r["handel"])
+    assert kosten[1.0] < kosten[0.5] < kosten[0.0]
 
 
 def test_onbalans_vraagt_om_prijzen():

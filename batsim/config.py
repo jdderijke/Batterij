@@ -288,6 +288,14 @@ class Batterij:
     # Handel op de onbalansmarkt: het deel van het handelsresultaat dat de
     # aanbieder aan de klant uitkeert. Frank Energie noemt ongeveer 85%.
     onbalans_klantdeel: float = 0.85
+    # Handel op de onbalansmarkt: hoe goed de onbalansprijs vooraf te
+    # voorspellen is, als correlatie tussen voorspelling en werkelijkheid
+    # (0 tot 1). Het plan rekent met de voorspelling, de afrekening met de
+    # werkelijke prijs; zie ``simulatie.voorspel_premie``. 1 = het plan kent
+    # alle prijzen vooraf: het gedrag van voor deze instelling en een ruime
+    # bovengrens. Dat is ook de standaard, zodat bewaarde instellingen zonder
+    # dit veld dezelfde uitkomst houden.
+    onbalans_voorspelkwaliteit: float = 1.0
     # Netcongestie: de batterij laadt bij om de spanning op de aansluiting
     # onder de uitschakelspanning van de panelen te houden. Werkt naast elke
     # strategie en alleen als netcongestie als storing is aangezet.

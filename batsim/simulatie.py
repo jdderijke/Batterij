@@ -573,6 +573,68 @@ def plan_handel(
     return plan
 
 
+def voorspel_premie(werkelijk: np.ndarray, kwaliteit: float, volgorde: np.ndarray) -> np.ndarray:
+    """Maakt van de werkelijke onbalanspremie een onvolmaakte voorspelling.
+
+    Waarom dit bestaat:
+        Het onbalansplan rekende met de werkelijke prijzen van de komende
+        anderhalve dag. Die kent in het echt niemand: de onbalansprijs volgt
+        uit wat er in dat kwartier misgaat op het net. Met de werkelijke
+        prijzen raakt het plan precies de paar uitschieters waar bijna de hele
+        opbrengst in zit, en dat is niet haalbaar. Deze functie geeft het plan
+        daarom een voorspelling die maar voor een deel klopt. Afgerekend wordt
+        nog steeds tegen de werkelijke prijs; alleen het plan ziet minder.
+
+    Waarom zo:
+        De voorspeller krijgt een signaal dat voor een deel uit de waarheid
+        bestaat en voor de rest uit ruis:
+
+            signaal = k * afwijking + wortel(1 - k²) * ruis
+
+        met ``afwijking`` de werkelijke premie min haar gemiddelde. Zo heeft
+        het signaal dezelfde spreiding als de werkelijkheid en is ``k`` precies
+        de correlatie tussen signaal en werkelijkheid. Een verstandige
+        voorspeller gelooft zo'n signaal maar voor een deel: de beste schatting
+        is ``gemiddelde + k * signaal``. Bij ``k = 1`` is dat de werkelijke
+        premie (het oude gedrag, de bovengrens); bij ``k = 0`` alleen het
+        gemiddelde, en volgt het plan in feite de uurprijzen.
+
+        De ruis is de werkelijke afwijking in een door elkaar geschudde
+        volgorde. Zo heeft ze dezelfde verdeling als de werkelijkheid, met
+        dezelfde zeldzame uitschieters: het plan wordt dus ook wel eens naar
+        een piek gelokt die niet komt.
+
+        Afgewezen: de premie alleen kleiner maken (``k * werkelijk``). De
+        volgorde van de kwartieren blijft dan kloppen, zodat het plan nog
+        steeds elk goed moment raakt; dat is een lager deel voor de klant, geen
+        slechtere voorspelling. Ook afgewezen, voor nu: een voorspelling die
+        voor het lopende kwartier goed is en verder vooruit slechter. Dat is
+        dichter bij de praktijk, maar vraagt een nieuw plan per kwartier in
+        plaats van per dag, en een tweede instelling. Eerst deze eenvoudige
+        vorm.
+
+    Args:
+        werkelijk: de werkelijke premie per planperiode (euro per kWh).
+        kwaliteit: correlatie tussen voorspelling en werkelijkheid, 0 tot 1.
+        volgorde: een willekeurige volgorde van de planperioden (een
+            permutatie van de indices), waaruit de ruis wordt gemaakt. Wordt
+            meegegeven en niet hier getrokken, zodat de premies voor laden en
+            ontladen dezelfde ruis krijgen: de twee onbalansprijzen van een
+            kwartier liggen bijna altijd dicht bij elkaar, en een voorspelling
+            die ze elk een andere kant op stuurt bestaat niet.
+
+    Returns:
+        De voorspelde premie per planperiode.
+    """
+    k = min(max(kwaliteit, 0.0), 1.0)
+    if k >= 1.0:
+        return werkelijk
+    gemiddelde = werkelijk.mean()
+    afwijking = werkelijk - gemiddelde
+    signaal = k * afwijking + math.sqrt(1.0 - k * k) * afwijking[volgorde]
+    return gemiddelde + k * signaal
+
+
 # ---------------------------------------------------------------------------
 # Stap 2: de batterij
 # ---------------------------------------------------------------------------
@@ -752,6 +814,17 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
         premie_ontladen = b.onbalans_klantdeel * (prof.onbalans_invoeden - basis.prijs_markt)
         premie_laden_plan = premie_laden[:heel].reshape(-1, plan_stappen).mean(axis=1)
         premie_ontladen_plan = premie_ontladen[:heel].reshape(-1, plan_stappen).mean(axis=1)
+        if b.onbalans_voorspelkwaliteit < 1.0:
+            # Het plan krijgt een onvolmaakte voorspelling van de premie; de
+            # afrekening achteraf (``premie_laden`` en ``premie_ontladen`` per
+            # stap) blijft op de werkelijke prijs. Eén volgorde voor beide
+            # premies, zie ``voorspel_premie``. Een eigen reeks toevalsgetallen
+            # (nummer 4), zodat deze instelling het huishouden, de auto en de
+            # netspanning niet verandert.
+            rng_voorspelling = np.random.default_rng([cfg.algemeen.seed, 4])
+            volgorde = rng_voorspelling.permutation(len(premie_laden_plan))
+            premie_laden_plan = voorspel_premie(premie_laden_plan, b.onbalans_voorspelkwaliteit, volgorde)
+            premie_ontladen_plan = voorspel_premie(premie_ontladen_plan, b.onbalans_voorspelkwaliteit, volgorde)
     lokaal_uur = basis.lokaal_uur.tolist()
 
     net_reeks = [[0.0] * n for _ in range(3)]
@@ -832,8 +905,12 @@ def simuleer(cfg: Config, prof: Profielen) -> Uitkomst:
             else:
                 # Onbalans: elke nacht een nieuw plan dat anderhalve dag
                 # vooruit kijkt (zie ``ONBALANS_VOORUIT_UUR``). In het echt
-                # kent niemand de onbalansprijs vooraf; dit plan kent ze
-                # allemaal en is dus een bovengrens.
+                # kent niemand de onbalansprijs vooraf. Het plan rekent
+                # daarom met een voorspelling waarvan de kwaliteit instelbaar
+                # is (``Batterij.onbalans_voorspelkwaliteit``); alleen bij
+                # kwaliteit 1 kent het alle prijzen en is de uitkomst een
+                # bovengrens. Verbruik en zon kent het plan wel precies, net
+                # als bij handel op uurprijzen.
                 vooruit_uur = ONBALANS_VOORUIT_UUR
             eind = min(periode_nu + int(round(vooruit_uur / plan_duur_h)), len(plan))
             plan[periode_nu:eind] = plan_handel(

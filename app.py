@@ -803,8 +803,9 @@ def toon_instellingen(cfg: Config, weer: pd.DataFrame | None = None) -> None:
             )
         if b.strategie == "onbalans":
             jaar = cfg.algemeen.jaar
-            k1, _ = st.columns(2)
+            k1, k2 = st.columns(2)
             getal(k1, b, "onbalans_klantdeel", "Jouw deel van het handelsresultaat (0–1)", 0.05, 0.0, 1.0)
+            getal(k2, b, "onbalans_voorspelkwaliteit", "Kwaliteit van de prijsvoorspelling (0–1)", 0.1, 0.0, 1.0)
             st.caption(
                 "De batterij koopt en verkoopt per kwartier op de onbalansmarkt van TenneT, binnen de grenzen van de "
                 "hoofdaansluiting, de omvormers en de laad- en ontlaadsnelheid van de accu. "
@@ -812,9 +813,16 @@ def toon_instellingen(cfg: Config, weer: pd.DataFrame | None = None) -> None:
                 "van de batterij, staat op je gewone rekening tegen de uurprijs van een dynamisch contract (met de opslagen, "
                 "belasting en saldering uit het blok Tarieven). Daarnaast krijg je het handelsresultaat uitgekeerd: de stroom "
                 "van de batterij maal het verschil tussen onbalansprijs en uurprijs, min het deel van de aanbieder. "
-                "Het plan kent alle prijzen vooraf, terwijl in het echt niemand de onbalansprijs van tevoren weet: "
-                "de uitkomst is een **ruime bovengrens**."
+                "In het echt weet niemand de onbalansprijs van tevoren. Met de kwaliteit van de prijsvoorspelling stel je in "
+                "hoe goed het plan de prijzen kent; afgerekend wordt altijd tegen de werkelijke prijs."
             )
+            # De waarschuwing hoort bij de instelling en niet bij de strategie:
+            # alleen met een perfecte voorspelling is de uitkomst een bovengrens.
+            if b.onbalans_voorspelkwaliteit >= 1.0:
+                st.caption(
+                    "Bij kwaliteit 1 kent het plan alle prijzen vooraf: de uitkomst is dan een **ruime bovengrens**. "
+                    "Kies een lagere waarde voor een voorzichtiger schatting."
+                )
             # De onbalansprijzen van TenneT worden met het programma
             # meegeleverd (zie ``batsim/data.py``). Alleen voor een jaar dat
             # er niet bij zit, kan de gebruiker zelf een bestand inlezen; de

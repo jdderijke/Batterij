@@ -584,6 +584,7 @@ VELDEN: dict[str, str] = {
         "Op alles wat de batterij doet, en dus op de stroomkosten en het aantal cycli. In Nederland betaal je als huishouden (nog) niet "
         "voor je piekvermogen; piek shaving bespaart daarom meestal weinig. Handel wordt gerekend met een perfecte voorspelling "
         "en is dus een bovengrens van wat haalbaar is. Voor de onbalansmarkt geldt dat nog sterker: die prijs is vooraf niet bekend. "
+        "Daarom stel je daar zelf in hoe goed de prijsvoorspelling is. "
         "Bij die keuze rekent de simulatie af zoals Frank Energie en Zonneplan: je meter op de uurprijs van een dynamisch contract "
         "(ook als je bij Tarieven 'vast' hebt gekozen) en daarnaast een uitgekeerd handelsresultaat.",
     ),
@@ -596,6 +597,18 @@ VELDEN: dict[str, str] = {
         "Rechtstreeks op wat handel op de onbalansmarkt oplevert, en ook op wat de batterij doet: bij een lager deel loont een klein "
         "prijsverschil niet meer en handelt ze minder. De aanbieders geven geen openbare rekenformule; dit is de eenvoudigste lezing "
         "van wat ze wel beschrijven.",
+    ),
+    "Batterij.onbalans_voorspelkwaliteit": _veld(
+        "Alleen bij handel op de onbalansmarkt. De onbalansprijs is vooraf niet bekend: hij volgt uit wat er in dat kwartier op het net "
+        "misgaat. De partij die je batterij aanstuurt werkt dus met een voorspelling. Dit getal zegt hoe goed die is: de samenhang "
+        "(correlatie) tussen de voorspelde en de werkelijke prijs. Het plan van de batterij rekent met de voorspelling; afgerekend "
+        "wordt tegen de werkelijke prijs.",
+        "Een getal van 0 tot 1. Bij 1 kent het plan alle prijzen vooraf; dat is een ruime bovengrens, die niemand haalt. Bij 0 weet het "
+        "plan niets van de onbalansprijs en volgt het de uurprijzen. Hoe goed aanbieders werkelijk voorspellen, maken ze niet bekend. "
+        "Reken daarom met een paar waarden, bijvoorbeeld 0,4 en 0,7, en leg de uitkomst naast wat de aanbieder zelf als opbrengst noemt.",
+        "Op het handelsresultaat en daarmee op de stroomkosten en de terugverdientijd. Bij een slechtere voorspelling mist de batterij "
+        "een deel van de prijspieken en handelt ze ook wel eens op een piek die niet komt. De grootste opbrengst zit in een klein aantal "
+        "dagen met extreme prijzen, dus de uitkomst reageert sterk op dit getal. Verbruik en zon kent het plan wel precies.",
     ),
     "Batterij.regeling": _veld(
         "Hoe de batterij haar vermogen over de drie fasen verdeelt. Je elektriciteitsmeter telt de drie fasen bij elkaar op: "

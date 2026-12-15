@@ -64,8 +64,15 @@ staat op de gewone rekening tegen de uurprijs van een dynamisch contract;
 daarnaast krijg je het handelsresultaat uitgekeerd (de stroom van de batterij
 maal het verschil tussen onbalansprijs en uurprijs), min het deel dat de
 aanbieder houdt (standaard 15%, instelbaar). De aanbieders geven geen
-rekenformule; dit is de eenvoudigste lezing. Het plan kent bovendien alle
-prijzen vooraf, dus de uitkomst is een ruime bovengrens.
+rekenformule; dit is de eenvoudigste lezing.
+
+In het echt kent niemand de onbalansprijs vooraf. Met **Kwaliteit van de
+prijsvoorspelling** (0–1) stel je in hoe goed het plan de prijzen kent: het
+plan rekent met een voorspelling die voor dat deel met de werkelijkheid
+samenhangt, en afgerekend wordt tegen de werkelijke prijs. Bij 1 (de
+standaard) kent het plan alle prijzen en is de uitkomst een ruime bovengrens;
+bij 0 volgt het alleen de uurprijzen. Hoe goed aanbieders werkelijk
+voorspellen is niet openbaar, dus reken met een paar waarden.
 
 **Wat er gemodelleerd is:**
 
