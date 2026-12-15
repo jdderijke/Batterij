@@ -24,3 +24,7 @@ data/
 # Eigen instellingen van de gebruiker (worden door de app bijgehouden)
 instellingen.json
 huidig_bestand.txt
+
+# Losse bestanden van de gebruiker, zoals bewaarde instellingen van anderen:
+# persoonlijke gegevens die niet bij het project horen
+diversen/
