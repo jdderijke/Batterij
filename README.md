@@ -338,10 +338,27 @@ klik dan eerst op **Herbereken alles**.
 4. Klik op **scenario's doorrekenen**. Op de knop staat hoeveel scenario's
    dat zijn; elk scenario kost een volledige simulatie.
 
-De velden van stap 2 en 3 zijn er alleen als de batterij aan staat. Alle
-velden beginnen leeg; een veld dat je leeg laat, blijft zoals in de baseline.
-Kies je bijvoorbeeld alleen een andere strategie, dan wordt er precies één
-scenario doorgerekend: de baseline met die strategie.
+Alle velden beginnen leeg; een veld dat je leeg laat, blijft zoals in de
+baseline. Kies je bijvoorbeeld alleen een andere strategie, dan wordt er
+precies één scenario doorgerekend: de baseline met die strategie.
+
+**Staat de batterij bij Instellingen uit,** dan heeft de baseline geen
+batterij: 0 kWh, en geen investering in een batterij of haar omvormers. De
+velden van stap 2 en 3 staan er dan toch. Elke batterijgrootte die je invult
+is een scenario mét batterij, doorgerekend met wat er bij Instellingen onder
+Batterij is ingevuld; die gegevens blijven bewaard als de batterij uit staat.
+Onder het veld staat met welke topologie, omvormers en strategie dat is. Zo
+zie je of een batterij erbij loont zonder haar eerst aan te zetten. Kies je
+alleen een andere topologie, andere omvormers of een andere strategie, dan is
+er niets door te rekenen: vul ook een batterijgrootte in.
+
+**Een scenario met een batterij** vervangt alleen wat je op dit tabblad
+kiest: de grootte, de topologie, de omvormers en de strategie. Al het andere
+onder Batterij bij Instellingen (zoals het vermogen, het rendement, de
+prijzen en wat je al in bezit hebt) geldt ongewijzigd voor elk scenario met
+een batterij, ook als de batterij daar uit staat. Loop die velden dus na
+voordat je scenario's doorrekent: een verouderde prijs of een ingevuld "al in
+bezit" werkt door in de investering en de terugverdientijd van elk scenario.
 
 Het vaste punt van de vergelijking is de baseline. Ze staat zelf in de
 uitkomst, met de besparing, de investering en de terugverdientijd van het

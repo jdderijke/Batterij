@@ -75,3 +75,27 @@ def test_scenario_heeft_de_investering_van_de_baseline_plus_het_verschil():
     assert scenario["Besparing (€/jaar)"] - baseline["Besparing (€/jaar)"] == pytest.approx(
         baseline["Kosten (€/jaar)"] - scenario["Kosten (€/jaar)"]
     )
+
+
+def test_batterijscenario_bij_een_baseline_zonder_batterij():
+    """Batterij uit in de baseline: die investeert niets in een batterij; het scenario betaalt de hele batterij.
+
+    De panelen liggen er hier al, zodat de baseline helemaal niets kost en de
+    investering van het scenario precies de batterij met haar omvormers is.
+    """
+    weer, prijzen = _nepdata()
+    cfg = _cfg(capaciteit_kwh=10.0)
+    cfg.batterij.aanwezig = False
+    for veld in cfg.zon.velden:
+        veld.panelen_in_bezit = veld.aantal_panelen
+    tabel = vergelijk_scenarios(cfg, weer, prijzen, capaciteiten=[10.0])
+    baseline = tabel[tabel["Scenario"] == BASELINE].iloc[0]
+    scenario = tabel[tabel["Scenario"] == ALTERNATIEF].iloc[0]
+
+    assert baseline["Batterij (kWh)"] == 0
+    assert baseline["Investering (€)"] == 0
+    met = maak_variant(cfg, 10.0, 1.0, cfg.batterij.topologie, cfg.batterij.koppeling, cfg.batterij.strategie)
+    posten = investering(met)
+    assert scenario["Batterij (kWh)"] == 10.0
+    assert scenario["Investering (€)"] == pytest.approx(posten["totaal"])
+    assert posten["batterijen"] > 0

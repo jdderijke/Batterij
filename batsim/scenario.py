@@ -21,6 +21,19 @@ Waarom dit bestaat:
     terugverdientijd en het nieuwe netto voordeel. De baseline staat zelf ook
     als rij in de tabel, zodat beide naast elkaar te lezen zijn.
 
+    Staat de batterij in de baseline uit, dan is de baseline "geen batterij":
+    0 kWh en geen investering in een batterij of haar omvormers. Een scenario
+    met een batterij is dan toch mogelijk. Het zet de batterij aan met de
+    opgegeven grootte en neemt al het andere over van wat er in de instelling
+    onder de batterij bewaard is (topologie, koppeling, strategie, vermogen,
+    rendement, wat al in bezit is); de prijzen komen uit de investering van
+    de instelling. Zo is "loont een batterij erbij?" te beantwoorden zonder
+    de batterij eerst aan te zetten en opnieuw te rekenen.
+
+    Afgewezen: bij een baseline zonder batterij geen batterijscenario's
+    toelaten, zoals de app eerst deed door de velden te verbergen. Juist wie
+    nog geen batterij heeft, wil die vergelijking maken.
+
     Afgewezen: de baseline als nulpunt met investering nul, zoals even het
     geval was. Een baseline met een batterij die nog gekocht moet worden,
     stond er dan als "kost niets", en een scenario met een kleinere batterij
@@ -132,6 +145,10 @@ def maak_variant(
     Args:
         basis: de instelling waarvan wordt uitgegaan (blijft ongewijzigd).
         capaciteit_kwh: totale batterijcapaciteit; 0 betekent geen batterij.
+            Een grootte boven nul zet de batterij aan, ook als ze in de
+            basisinstelling uit staat; de overige gegevens van de batterij
+            (vermogen, rendement, in bezit) zijn dan die welke in de
+            basisinstelling bewaard zijn.
         paneelfactor: vermenigvuldiger op het aantal panelen van elk veld.
         topologie, koppeling, strategie: sleutels uit ``config``.
     """

@@ -1610,15 +1610,23 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
     st.info("Baseline (de instellingen van de laatste berekening): " + _baseline_tekst(uit))
     if verouderd:
         st.warning("De instellingen zijn gewijzigd sinds deze simulatie. Klik bovenaan op 'Herbereken alles'; daarna kun je scenario's doorrekenen.")
-    if not (met_panelen or met_batterij):
-        st.info("Er valt niets te variëren: zonnepanelen en batterij staan allebei uit. Zet er bij Instellingen minstens één aan.")
-        return
 
-    # Eerst de panelen, dan de batterij. Een onderdeel dat bij Instellingen uit
-    # staat, krijgt hier geen velden: wie zonder batterij rekent, vergelijkt
-    # geen batterijen. Afgewezen: de velden wel tonen maar uitgegrijsd; dat
-    # geeft een scherm vol invoer waar niets mee kan.
-    factor_tekst = cap_tekst = ""
+    # Eerst de panelen, dan de batterij.
+    #
+    # De velden van de batterij staan er altijd, ook als de batterij bij
+    # Instellingen uit staat. De baseline is dan "geen batterij" (0 kWh, geen
+    # investering in een batterij), en een scenario met een batterij rekent
+    # met wat er onder Batterij bij Instellingen bewaard is: die gegevens
+    # blijven staan als de schakelaar uit gaat. Zo is de vraag "loont een
+    # batterij erbij?" te beantwoorden zonder de batterij eerst aan te zetten.
+    # Afgewezen (zo was het eerst): geen batterijvelden als de batterij uit
+    # staat, met als redenering "wie zonder batterij rekent, vergelijkt geen
+    # batterijen". Juist wie nog geen batterij heeft, wil die vergelijking.
+    #
+    # Voor de panelen geldt dat bewust níet: het veld is een factor op het
+    # aantal panelen van de baseline, en zonder panelen valt er niets te
+    # vermenigvuldigen. Daarom is dat veld er alleen als de panelen aan staan.
+    factor_tekst = ""
     topologieen: list[str] = []
     koppelingen: list[str] = []
     strategieen: list[str] = []
@@ -1633,43 +1641,53 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
             key="sc_panelen",
             help=bij_veld("Scenario.factoren"),
         )
-    if met_batterij:
-        cap_tekst = st.text_input(
-            "Batterijgroottes (kWh, gescheiden door komma, 0 = geen batterij)", key="sc_batterij", help=bij_veld("Scenario.capaciteiten")
+    cap_tekst = st.text_input(
+        "Batterijgroottes (kWh, gescheiden door komma, 0 = geen batterij)", key="sc_batterij", help=bij_veld("Scenario.capaciteiten")
+    )
+    if not met_batterij:
+        # Zonder batterij in de baseline staat nergens op dit tabblad met
+        # welke topologie, omvormers en strategie een batterijscenario
+        # rekent: de regel "Baseline" hierboven zegt alleen "geen". Deze regel
+        # vult dat aan, zodat de keuzelijsten eronder ("andere ...") te
+        # begrijpen zijn zonder naar Instellingen te gaan.
+        st.caption(
+            "De baseline heeft geen batterij. Een scenario met een batterij rekent met wat er bij Instellingen onder "
+            f"Batterij is ingevuld: {TOPOLOGIEEN[b.topologie]} · {KOPPELINGEN[b.koppeling].split(':')[0]} · "
+            f"{STRATEGIEEN[b.strategie]}, en met het vermogen, het rendement, de prijzen en wat daar als 'al in bezit' staat."
         )
-        # In de keuzelijsten staat alleen wat níet al in de baseline zit, en
-        # er is niets vooraf gekozen: wat je aanvinkt is een alternatief. De
-        # waarde van de baseline zit in de sleutel van het veld, zodat een
-        # eerdere keuze niet blijft hangen als de baseline verandert (ze zou
-        # dan zelf de baseline kunnen zijn en niet meer in de lijst staan).
-        # Topologie en omvormers hebben elk één alternatief en delen een rij;
-        # de strategie heeft er drie, met lange namen, en krijgt de volle
-        # breedte, zodat alle gekozen strategieën leesbaar naast elkaar staan.
-        # Afgewezen: drie kolommen naast elkaar; daarin werden de gekozen
-        # strategieën afgekapt.
-        k1, k2 = st.columns(2)
-        k3 = st.container()
-        topologieen = k1.multiselect(
-            "Andere topologie",
-            [t for t in TOPOLOGIEEN if t != b.topologie],
-            format_func=TOPOLOGIEEN.get,
-            key=f"sc_topo_{b.topologie}",
-            help=bij_veld("Scenario.topologieen"),
-        )
-        koppelingen = k2.multiselect(
-            "Andere omvormers",
-            [k for k in KOPPELINGEN if k != b.koppeling],
-            format_func=lambda s: KOPPELINGEN[s].split(":")[0],
-            key=f"sc_kop_{b.koppeling}",
-            help=bij_veld("Scenario.koppelingen"),
-        )
-        strategieen = k3.multiselect(
-            "Andere strategie",
-            [s for s in STRATEGIEEN if s != b.strategie],
-            format_func=STRATEGIEEN.get,
-            key=f"sc_strat_{b.strategie}",
-            help=bij_veld("Scenario.strategieen"),
-        )
+    # In de keuzelijsten staat alleen wat níet al in de instellingen van de
+    # batterij zit, en er is niets vooraf gekozen: wat je aanvinkt is een
+    # alternatief. De ingestelde waarde zit in de sleutel van het veld, zodat
+    # een eerdere keuze niet blijft hangen als de instelling verandert (ze
+    # zou dan zelf de ingestelde waarde kunnen zijn en niet meer in de lijst
+    # staan). Topologie en omvormers hebben elk één alternatief en delen een
+    # rij; de strategie heeft er drie, met lange namen, en krijgt de volle
+    # breedte, zodat alle gekozen strategieën leesbaar naast elkaar staan.
+    # Afgewezen: drie kolommen naast elkaar; daarin werden de gekozen
+    # strategieën afgekapt.
+    k1, k2 = st.columns(2)
+    k3 = st.container()
+    topologieen = k1.multiselect(
+        "Andere topologie",
+        [t for t in TOPOLOGIEEN if t != b.topologie],
+        format_func=TOPOLOGIEEN.get,
+        key=f"sc_topo_{b.topologie}",
+        help=bij_veld("Scenario.topologieen"),
+    )
+    koppelingen = k2.multiselect(
+        "Andere omvormers",
+        [k for k in KOPPELINGEN if k != b.koppeling],
+        format_func=lambda s: KOPPELINGEN[s].split(":")[0],
+        key=f"sc_kop_{b.koppeling}",
+        help=bij_veld("Scenario.koppelingen"),
+    )
+    strategieen = k3.multiselect(
+        "Andere strategie",
+        [s for s in STRATEGIEEN if s != b.strategie],
+        format_func=STRATEGIEEN.get,
+        key=f"sc_strat_{b.strategie}",
+        help=bij_veld("Scenario.strategieen"),
+    )
 
     try:
         # Negatieve getallen bestaan hier niet; ze tellen als nul.
@@ -1683,7 +1701,12 @@ def toon_scenarios(uit: Uitkomst, ref: Uitkomst, weer: pd.DataFrame, prijzen: pd
     # klopt. De waarde van de baseline in een lijst (factor 1, de huidige
     # batterijgrootte) levert geen extra scenario op.
     lijst = combinaties(basis, capaciteiten, factoren, topologieen, koppelingen, strategieen)
-    if not lijst:
+    if not lijst and not met_batterij and (topologieen or koppelingen or strategieen):
+        # Zonder batterij doen topologie, omvormers en strategie er niet toe
+        # (zie ``combinaties``); alleen zo'n keuze levert dus niets op. De
+        # algemene melding hieronder zou dan niet zeggen wat er ontbreekt.
+        st.info("De baseline heeft geen batterij: vul ook een batterijgrootte in om een scenario met een batterij door te rekenen.")
+    elif not lijst:
         st.info("Kies minstens één alternatief dat afwijkt van de baseline.")
     elif st.button(
         "1 scenario doorrekenen" if len(lijst) == 1 else f"{len(lijst)} scenario's doorrekenen",

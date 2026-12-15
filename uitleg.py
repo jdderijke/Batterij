@@ -925,9 +925,15 @@ VELDEN: dict[str, str] = {
     # Bij de scenario's is elk veld een lijst alternatieven voor de baseline (de
     # instellingen van de laatste berekening). De waarde van de baseline doet
     # altijd mee en hoeft dus nergens te worden ingevuld; zie batsim/scenario.py.
+    # De velden van de batterij staan er ook als de batterij bij Instellingen
+    # uit staat: de baseline is dan "geen batterij" en een scenario rekent met
+    # wat er onder Batterij bewaard is. De teksten zeggen daarom "de
+    # instellingen" waar ze eerst "de baseline" zeiden.
     "Scenario.capaciteiten": _veld(
         "De batterijgroottes die je naast de batterij van de baseline wilt doorrekenen. "
-        "Dit veld is er alleen als de batterij bij Instellingen aan staat.",
+        "Staat de batterij bij Instellingen uit, dan heeft de baseline geen batterij (0 kWh, geen investering in een batterij) "
+        "en is elke grootte die je hier invult een scenario mét batterij. Zo'n scenario rekent met wat er bij Instellingen onder "
+        "Batterij is ingevuld: topologie, omvormers, strategie, vermogen, rendement, de prijzen en wat daar als 'al in bezit' staat.",
         "Getallen in kWh, gescheiden door komma's, bijvoorbeeld: 0, 5, 10, 15, 20. Met 0 wordt ook 'geen batterij' meegenomen. "
         "Gebruik een punt voor decimalen (7.5). De grootte van de baseline mag in de lijst staan, maar levert geen extra scenario op. "
         "Laat het veld leeg om de batterijgrootte niet te variëren.",
@@ -943,24 +949,30 @@ VELDEN: dict[str, str] = {
         "alleen extra panelen tellen mee als investering.",
     ),
     "Scenario.topologieen": _veld(
-        "De andere opstelling dan die van de baseline: één batterij met drie omvormers, of drie losse batterijen.",
-        "Vink de keuze aan om haar als alternatief mee te rekenen; laat het veld leeg om de topologie van de baseline te houden. "
-        "De topologie van de baseline staat niet in de lijst. Zie de uitleg bij 'Topologie' op het tabblad Instellingen.",
-        "Aanvinken verdubbelt het aantal scenario's met een batterij.",
+        "De andere opstelling dan die in de instellingen van de batterij: één batterij met drie omvormers, of drie losse batterijen.",
+        "Vink de keuze aan om haar als alternatief mee te rekenen; laat het veld leeg om de ingestelde topologie te houden. "
+        "De ingestelde topologie staat niet in de lijst. Zie de uitleg bij 'Topologie' op het tabblad Instellingen. "
+        "Staat de batterij bij Instellingen uit, dan geldt wat daar onder Batterij bewaard is.",
+        "Aanvinken verdubbelt het aantal scenario's met een batterij. Zonder batterij in de baseline levert alleen deze keuze "
+        "niets op; vul dan ook een batterijgrootte in.",
     ),
     "Scenario.koppelingen": _veld(
-        "De andere omvormers dan die van de baseline: aparte omvormers (AC-gekoppeld) of een hybride opstelling.",
-        "Vink de keuze aan om haar als alternatief mee te rekenen; laat het veld leeg om de omvormers van de baseline te houden. "
-        "De omvormers van de baseline staan niet in de lijst. Zie de uitleg bij 'Omvormers' op het tabblad Instellingen.",
-        "Aanvinken verdubbelt het aantal scenario's met een batterij. De investering verschilt per keuze.",
+        "De andere omvormers dan die in de instellingen van de batterij: aparte omvormers (AC-gekoppeld) of een hybride opstelling.",
+        "Vink de keuze aan om haar als alternatief mee te rekenen; laat het veld leeg om de ingestelde omvormers te houden. "
+        "De ingestelde omvormers staan niet in de lijst. Zie de uitleg bij 'Omvormers' op het tabblad Instellingen. "
+        "Staat de batterij bij Instellingen uit, dan geldt wat daar onder Batterij bewaard is.",
+        "Aanvinken verdubbelt het aantal scenario's met een batterij. De investering verschilt per keuze. "
+        "Zonder batterij in de baseline levert alleen deze keuze niets op; vul dan ook een batterijgrootte in.",
     ),
     "Scenario.strategieen": _veld(
-        "De andere doelen waarvoor de batterij kan worden ingezet dan dat van de baseline: eigen verbruik, piek shaving, "
-        "handel op uurprijzen of handel op de onbalansmarkt.",
-        "Kies er geen, één of meer; laat het veld leeg om de strategie van de baseline te houden. "
-        "De strategie van de baseline staat niet in de lijst. Zie de uitleg bij 'Strategie' op het tabblad Instellingen.",
-        "Elke keuze voegt de scenario's met een batterij nog een keer toe, met die strategie. Kies je alleen hier iets, "
-        "dan is er precies één scenario per gekozen strategie. Handel rekent het langst.",
+        "De andere doelen waarvoor de batterij kan worden ingezet dan dat in de instellingen van de batterij: eigen verbruik, "
+        "piek shaving, handel op uurprijzen of handel op de onbalansmarkt.",
+        "Kies er geen, één of meer; laat het veld leeg om de ingestelde strategie te houden. "
+        "De ingestelde strategie staat niet in de lijst. Zie de uitleg bij 'Strategie' op het tabblad Instellingen. "
+        "Staat de batterij bij Instellingen uit, dan geldt wat daar onder Batterij bewaard is.",
+        "Elke keuze voegt de scenario's met een batterij nog een keer toe, met die strategie. Heeft de baseline een batterij en "
+        "kies je alleen hier iets, dan is er precies één scenario per gekozen strategie. Zonder batterij in de baseline levert "
+        "alleen deze keuze niets op; vul dan ook een batterijgrootte in. Handel rekent het langst.",
     ),
     # ---------------------------------------------------------------- Snelstart
     # De vragen van het snelstartvenster (op het scherm: "Quick Start"). Bij

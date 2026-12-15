@@ -67,6 +67,33 @@ def test_baseline_zonder_batterij_varieert_alleen_de_panelen():
     assert maak_variant(cfg, *lijst[0]).batterij.aanwezig is False
 
 
+def test_baseline_zonder_batterij_kan_een_batterijscenario_krijgen():
+    """Staat de batterij uit, dan is een opgegeven grootte toch een scenario, met de bewaarde instellingen.
+
+    De bewaarde grootte (15 kWh) is hier zelf een alternatief: de baseline is
+    0 kWh. Topologie, koppeling en strategie komen uit wat er bewaard is.
+    """
+    cfg = _basis()
+    cfg.batterij.aanwezig = False
+    cfg.batterij.omvormer_kw_per_fase = 4.5
+    lijst = combinaties(cfg, capaciteiten=[10, 15])
+    assert lijst == [(10.0, 1.0, "1x3", "ac", "eigen_verbruik"), (15.0, 1.0, "1x3", "ac", "eigen_verbruik")]
+    variant = maak_variant(cfg, *lijst[0])
+    assert variant.batterij.aanwezig is True
+    assert variant.batterij.capaciteit_kwh == 10.0
+    # Wat niet in het scenario zit, komt uit de bewaarde instelling.
+    assert variant.batterij.omvormer_kw_per_fase == 4.5
+    # De baseline zelf blijft zonder batterij.
+    assert cfg.batterij.aanwezig is False
+
+
+def test_baseline_zonder_batterij_alleen_een_andere_strategie_geeft_niets():
+    """Zonder batterijgrootte is er geen batterij om een strategie op los te laten."""
+    cfg = _basis()
+    cfg.batterij.aanwezig = False
+    assert combinaties(cfg, strategieen=["handel"]) == []
+
+
 def test_standaardlijsten_geven_alle_combinaties_behalve_de_baseline():
     """De reeksen die de app voorstelt: 4 aantallen panelen x 6 batterijgroottes, min de baseline."""
     lijst = combinaties(_basis(), capaciteiten=[0, 5, 10, 15, 20, 30], paneelfactoren=[0.5, 1.0, 1.5, 2.0])
